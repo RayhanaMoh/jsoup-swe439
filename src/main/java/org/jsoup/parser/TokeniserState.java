@@ -687,72 +687,12 @@ enum TokeniserState {
     },
     AttributeValue_doubleQuoted {
         @Override void read(Tokeniser t, CharacterReader r) {
-            int pos = r.pos();
-            String value = r.consumeAttributeQuoted(false);
-            if (value.length() > 0)
-                t.tagPending.appendAttributeValue(value, pos, r.pos());
-            else
-                t.tagPending.setEmptyAttributeValue();
-
-            pos = r.pos();
-            char c = r.consume();
-            switch (c) {
-                case '"':
-                    t.transition(AfterAttributeValue_quoted);
-                    break;
-                case '&':
-                    int[] ref = t.consumeCharacterReference('"', true, false);
-                    if (ref != null)
-                        t.tagPending.appendAttributeValue(ref, pos, r.pos());
-                    else
-                        t.tagPending.appendAttributeValue('&', pos, r.pos());
-                    break;
-                case nullChar:
-                    t.error(this);
-                    t.tagPending.appendAttributeValue(replacementChar, pos, r.pos());
-                    break;
-                case eof:
-                    t.eofError(this);
-                    t.transition(Data);
-                    break;
-                default: // hit end of buffer in first read, still in attribute
-                    t.tagPending.appendAttributeValue(c, pos, r.pos());
-            }
+            readQuotedAttributeValue(t, r, this, '"');
         }
     },
     AttributeValue_singleQuoted {
         @Override void read(Tokeniser t, CharacterReader r) {
-            int pos = r.pos();
-            String value = r.consumeAttributeQuoted(true);
-            if (value.length() > 0)
-                t.tagPending.appendAttributeValue(value, pos, r.pos());
-            else
-                t.tagPending.setEmptyAttributeValue();
-
-            pos = r.pos();
-            char c = r.consume();
-            switch (c) {
-                case '\'':
-                    t.transition(AfterAttributeValue_quoted);
-                    break;
-                case '&':
-                    int[] ref = t.consumeCharacterReference('\'', true, false);
-                    if (ref != null)
-                        t.tagPending.appendAttributeValue(ref, pos, r.pos());
-                    else
-                        t.tagPending.appendAttributeValue('&', pos, r.pos());
-                    break;
-                case nullChar:
-                    t.error(this);
-                    t.tagPending.appendAttributeValue(replacementChar, pos, r.pos());
-                    break;
-                case eof:
-                    t.eofError(this);
-                    t.transition(Data);
-                    break;
-                default: // hit end of buffer in first read, still in attribute
-                    t.tagPending.appendAttributeValue(c, pos, r.pos());
-            }
+            readQuotedAttributeValue(t, r, this, '\'');
         }
     },
     AttributeValue_unquoted {
@@ -1812,6 +1752,46 @@ enum TokeniserState {
     }
 
     /** Test if the character may extend a configured custom text tag name. */
+    /**
+     * Reads a quoted attribute value. Extracted from the duplicated read() bodies of
+     * AttributeValue_doubleQuoted and AttributeValue_singleQuoted (Extract Method).
+     * @param quote the closing quote character: '"' or '\''
+     */
+    private static void readQuotedAttributeValue(Tokeniser t, CharacterReader r, TokeniserState current, char quote) {
+        int pos = r.pos();
+        String value = r.consumeAttributeQuoted(quote == '\'');
+        if (value.length() > 0)
+            t.tagPending.appendAttributeValue(value, pos, r.pos());
+        else
+            t.tagPending.setEmptyAttributeValue();
+
+        pos = r.pos();
+        char c = r.consume();
+        if (c == quote) {
+            t.transition(AfterAttributeValue_quoted);
+            return;
+        }
+        switch (c) {
+            case '&':
+                int[] ref = t.consumeCharacterReference(quote, true, false);
+                if (ref != null)
+                    t.tagPending.appendAttributeValue(ref, pos, r.pos());
+                else
+                    t.tagPending.appendAttributeValue('&', pos, r.pos());
+                break;
+            case nullChar:
+                t.error(current);
+                t.tagPending.appendAttributeValue(replacementChar, pos, r.pos());
+                break;
+            case eof:
+                t.eofError(current);
+                t.transition(Data);
+                break;
+            default: // hit end of buffer in first read, still in attribute
+                t.tagPending.appendAttributeValue(c, pos, r.pos());
+        }
+    }
+
     private static boolean isCustomEndTagNameChar(char c) {
         return c != '<' && c != '/' && c != '>' && !StringUtil.isWhitespace(c);
     }
